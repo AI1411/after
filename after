@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+import ctypes
+import os
+import sys
+from pathlib import Path
+
+lib = ctypes.CDLL(str(Path(__file__).resolve().with_name("core.so")))
+
+
+def bind(name, *types):
+    f = getattr(lib, name)
+    f.restype = ctypes.c_uint64
+    f.argtypes = types
+    return f
+
+
+U = ctypes.c_uint64
+S = ctypes.c_char_p
+
+
+def safe(s):
+    return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in str(s))
+
+
+import hashlib
+import stat
+import subprocess
+
+change = bind("change", U, U, U)
+status = bind("exit_status", ctypes.c_int64)
+
+
+def entry(f):
+    for _ in range(2):
+        a = f.lstat()
+        if stat.S_ISLNK(a.st_mode):
+            target = os.fsencode(os.readlink(f))
+            return 2, len(target), target
+        if not stat.S_ISREG(a.st_mode):
+            return None
+        with os.fdopen(
+            os.open(f, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
+        ) as stream:
+            digest = hashlib.file_digest(stream, "sha256").digest()
+        b = f.lstat()
+        if (a.st_ino, a.st_mtime_ns, a.st_ctime_ns, a.st_size) == (
+            b.st_ino,
+            b.st_mtime_ns,
+            b.st_ctime_ns,
+            b.st_size,
+        ):
+            return 1, a.st_size, digest
+    raise OSError(f"unstable: {f}")
+
+
+def scan(root=Path(".")):
+    out = {}
+    for f in root.iterdir():
+        if f.name == ".git":
+            continue
+        if stat.S_ISDIR(f.lstat().st_mode):
+            out.update(scan(f))
+        elif item := entry(f):
+            out[f] = item
+    return out
+
+
+def main():
+    if len(sys.argv) < 3 or sys.argv[1] != "--":
+        print("after -- command [args...]", file=sys.stderr)
+        return 2
+    rc = None
+    try:
+        old = scan()
+        try:
+            rc = status(subprocess.call(sys.argv[2:]))
+        except OSError as e:
+            print(safe(e), file=sys.stderr)
+            return 127 if isinstance(e, FileNotFoundError) else 126
+        new = scan()
+    except OSError as e:
+        print("Scan failed", safe(e), "child status", rc, file=sys.stderr)
+        return 125
+    counts = [0] * 4
+    total = 0
+    print("\n--- after ---")
+    for f in sorted(old.keys() | new.keys(), key=str):
+        a = old.get(f, (0, 0, None))
+        b = new.get(f, (0, 0, None))
+        kind = change(a[0], b[0], a == b)
+        if kind:
+            counts[kind] += 1
+            total += b[1] - a[1]
+            print(" +-~"[kind], safe(f), a[1], "->", b[1], "B")
+    print(counts[1], "added", counts[3], "modified", counts[2], "deleted")
+    print(f"Net change {total:+d} B\nExit code {rc}")
+    return rc
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except OSError as e:
+        print(safe(e), file=sys.stderr)
+        sys.exit(1)
