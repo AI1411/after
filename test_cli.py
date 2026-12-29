@@ -30,4 +30,20 @@ with tempfile.TemporaryDirectory() as d:
     run("--", "/missing-command", code=127)
     assert "0 modified" in run("--", "touch", "x")
     assert "1 added" in run("--", "touch", "a b")
+    import runpy
+    from unittest.mock import patch
+
+    mod = runpy.run_path(str(exe))
+    with patch.object(sys, "argv", ["after", "--", "touch", "should-not-run"]):
+        with patch.dict(
+            mod["main"].__globals__,
+            scan=lambda: (_ for _ in ()).throw(OSError("unreadable")),
+        ):
+            assert mod["main"]() == 125 and not Path("should-not-run").exists()
+        from unittest.mock import Mock
+
+        with patch.dict(
+            mod["main"].__globals__, scan=Mock(side_effect=[{}, OSError("unreadable")])
+        ):
+            assert mod["main"]() == 125 and Path("should-not-run").exists()
 print("CLI checks passed")
