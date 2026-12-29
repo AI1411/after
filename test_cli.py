@@ -46,4 +46,16 @@ with tempfile.TemporaryDirectory() as d:
             mod["main"].__globals__, scan=Mock(side_effect=[{}, OSError("unreadable")])
         ):
             assert mod["main"]() == 125 and Path("should-not-run").exists()
+    with tempfile.TemporaryDirectory() as outside:
+        snap = Path(outside) / "state"
+        run("snapshot", snap)
+        run("snapshot", snap, code=125)
+        run("snapshot", "inside", code=2)
+        Path("x").write_text("one")
+        Path("x").write_text("two")
+        assert "~ x" in run("diff", snap)
+        Path("other").mkdir()
+        run("diff", snap, cwd="other", code=2)
+        snap.write_text('{"version":42}')
+        run("diff", snap, code=2)
 print("CLI checks passed")

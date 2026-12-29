@@ -63,7 +63,49 @@ def scan(root=Path(".")):
     return out
 
 
+def saved(action, path):
+    import json
+
+    root = Path.cwd()
+    if path.is_symlink() or path.resolve().is_relative_to(root):
+        raise ValueError()
+    if action == "snapshot":
+        data = {
+            str(f): [kind, size, digest.hex()]
+            for f, (kind, size, digest) in scan().items()
+        }
+        with os.fdopen(
+            os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w"
+        ) as file:
+            json.dump(dict(version=1, root=str(root), entries=data), file)
+        return 0
+    data = json.loads(path.read_text())
+    if data["version"] != 1 or data["root"] != str(root):
+        raise ValueError()
+    old = {}
+    for name, (kind, size, digest) in data["entries"].items():
+        if (
+            Path(name).is_absolute()
+            or ".." in Path(name).parts
+            or kind not in (1, 2)
+            or type(size) != int
+            or size < 0
+        ):
+            raise ValueError()
+        old[Path(name)] = (kind, size, bytes.fromhex(digest))
+    return report(old, scan(), 0)
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] in ("snapshot", "diff"):
+        try:
+            return saved(sys.argv[1], Path(sys.argv[2]))
+        except (ValueError, TypeError, KeyError, AttributeError, IndexError):
+            print("Invalid snapshot or location", file=sys.stderr)
+            return 2
+        except OSError as e:
+            print(safe(e), file=sys.stderr)
+            return 125
     if len(sys.argv) < 3 or sys.argv[1] != "--":
         print("after -- command [args...]", file=sys.stderr)
         return 2
@@ -79,6 +121,10 @@ def main():
     except OSError as e:
         print("Scan failed", safe(e), "child status", rc, file=sys.stderr)
         return 125
+    return report(old, new, rc)
+
+
+def report(old, new, rc):
     counts = [0] * 4
     total = 0
     print("\n--- after ---")

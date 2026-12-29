@@ -11,7 +11,9 @@ make check
 ./after -- echo hello
 ```
 
-P0 の対象は末尾のタスク表を参照してください。以下の表示例はイメージで、P1 の機能は未実装です。
+## 拡張機能
+
+`./after snapshot ../before.json` で対象外に新規保存し、複数の操作後に同じディレクトリから `./after diff ../before.json` で比較します。既存ファイルには上書きしません。
 
 ## ビルドが書き換えたファイルを調べる
 
@@ -39,13 +41,13 @@ Exit code   0
 
 - [x] ファイルの内容とサイズを比較し、追加・更新・削除を分類する
 - [x] コマンドが失敗した場合も差分を出力し、終了コードを引き継ぐ
-- [ ] `after snapshot` と `after diff` で、複数の操作をまとめて比較できるようにする
+- [x] `after snapshot` と `after diff` で、複数の操作をまとめて比較できるようにする
 
 ## 設計と実装タスク
 
 [要件定義](docs/requirements.md) · [詳細設計](docs/design.md) · [Issue 一覧](https://github.com/AI1411/after/issues)
 
-P0 は初版、P1 は後続の拡張です。
+P0 は初版、P1 は追加機能です。
 
 <a name="tasks"></a>
 
