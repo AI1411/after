@@ -31,3 +31,19 @@ Exit code   0
 - [ ] ファイルの内容とサイズを比較し、追加・更新・削除を分類する
 - [ ] コマンドが失敗した場合も差分を出力し、終了コードを引き継ぐ
 - [ ] `after snapshot` と `after diff` で、複数の操作をまとめて比較できるようにする
+
+## 設計と実装タスク
+
+[要件定義](docs/requirements.md) · [詳細設計](docs/design.md) · [Issue 一覧](https://github.com/AI1411/after/issues)
+
+P0 は初版、P1 は後続の拡張です。
+
+<a name="tasks"></a>
+
+| 優先度 | 要件 | タスク | 先行要件 |
+| --- | --- | --- | --- |
+| P0 | [R01](docs/requirements.md#r01) | [#1 作業ツリーのスナップショットを採取する](https://github.com/AI1411/after/issues/1) | なし |
+| P0 | [R02](docs/requirements.md#r02) | [#2 追加・更新・削除と正味の容量差を計算する](https://github.com/AI1411/after/issues/2) | R01 |
+| P0 | [R03](docs/requirements.md#r03) | [#3 子コマンドの起動と終了状態を管理する](https://github.com/AI1411/after/issues/3) | R01 |
+| P0 | [R04](docs/requirements.md#r04) | [#4 失敗時も差分を表示する実行フローを完成させる](https://github.com/AI1411/after/issues/4) | R02、R03 |
+| P1 | [R05](docs/requirements.md#r05) | [#5 保存したスナップショットと現在の状態を比較する](https://github.com/AI1411/after/issues/5) | R02 |
