@@ -59,3 +59,22 @@ with tempfile.TemporaryDirectory() as d:
         snap.write_text('{"version":42}')
         run("diff", snap, code=2)
 print("CLI checks passed")
+
+with tempfile.TemporaryDirectory() as d:
+    os.chdir(d)
+    assert "snapshot" in run("--help")
+    assert "onlychild" in run("--", "echo", "onlychild", "--help")
+    assert "added" in run("--summary", "--", "touch", "test")
+    Path("src").mkdir()
+    Path("src/a").write_bytes(bytes(1024))
+    s = run(
+        "--include",
+        "src/**",
+        "--human",
+        "--",
+        sys.executable,
+        "-c",
+        "import os;os.unlink('src/a');open('other','w').close()",
+    )
+    assert "-1 KiB" in s and "Matched 1 of 2" in s
+    assert "Not found" in run("diff", "../no-file-1234", code=125)

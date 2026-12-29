@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
+import argparse
 import ctypes
+import fnmatch
 import hashlib
 import os
 import stat
@@ -63,12 +65,12 @@ def scan(root=Path(".")):
     return out
 
 
-def saved(action, path):
+def saved(action, path, opts):
     import json
 
     root = Path.cwd()
     if path.is_symlink() or path.resolve().is_relative_to(root):
-        raise ValueError()
+        raise ValueError("Use a path outside the project, e.g. ../before.json")
     if action == "snapshot":
         data = {
             str(f): [kind, size, digest.hex()]
@@ -80,8 +82,10 @@ def saved(action, path):
             json.dump(dict(version=1, root=str(root), entries=data), file)
         return 0
     data = json.loads(path.read_text())
-    if data["version"] != 1 or data["root"] != str(root):
-        raise ValueError()
+    if data["version"] != 1:
+        raise ValueError("Unsupported version. Create a new snapshot.")
+    if data["root"] != str(root):
+        raise ValueError("Root mismatch. Return to the original directory.")
     old = {}
     for name, (kind, size, digest) in data["entries"].items():
         if (
@@ -93,27 +97,53 @@ def saved(action, path):
         ):
             raise ValueError()
         old[Path(name)] = (kind, size, bytes.fromhex(digest))
-    return report(old, scan(), 0)
+    return report(old, scan(), 0, opts)
 
 
 def main():
-    if len(sys.argv) == 3 and sys.argv[1] in ("snapshot", "diff"):
+    p = argparse.ArgumentParser(
+        usage="after [options] -- command [args...] | after snapshot ../before.json | after diff ../before.json",
+        epilog="Store snapshots outside the working tree to avoid measuring the snapshot itself.",
+    )
+    p.add_argument("--summary", action="store_true")
+    p.add_argument("--human", action="store_true")
+    p.add_argument("--include")
+    p.add_argument("action", nargs="?", choices=["diff", "snapshot"])
+    p.add_argument("file", nargs="?", type=Path)
+    split = sys.argv.index("--") if "--" in sys.argv else len(sys.argv)
+    opts = p.parse_args(sys.argv[1:split])
+    command = sys.argv[split + 1 :]
+    if opts.action and opts.file and not command:
         try:
-            return saved(sys.argv[1], Path(sys.argv[2]))
-        except (ValueError, TypeError, KeyError, AttributeError, IndexError):
-            print("Invalid snapshot or location", file=sys.stderr)
+            return saved(opts.action, opts.file, opts)
+        except (ValueError, TypeError, KeyError, AttributeError, IndexError) as e:
+            print(
+                str(e)
+                if type(e) == ValueError
+                and str(e).startswith(
+                    ("Root mismatch", "Unsupported version", "Use a path")
+                )
+                else "Invalid snapshot. Recreate with after snapshot ../before.json",
+                file=sys.stderr,
+            )
             return 2
+        except FileExistsError:
+            print("Already exists. Use ../before-2.json", file=sys.stderr)
+            return 125
+        except FileNotFoundError:
+            print("Not found. Check path or create a snapshot.", file=sys.stderr)
+            return 125
         except OSError as e:
             print(safe(e), file=sys.stderr)
             return 125
-    if len(sys.argv) < 3 or sys.argv[1] != "--":
-        print("after -- command [args...]", file=sys.stderr)
+    if opts.action or not command:
+        p.print_help(sys.stderr)
         return 2
     rc = None
     try:
         old = scan()
         try:
-            rc = status(subprocess.call(sys.argv[2:]))
+            rc = status(subprocess.call(command))
         except OSError as e:
             print(safe(e), file=sys.stderr)
             return 127 if isinstance(e, FileNotFoundError) else 126
@@ -121,10 +151,20 @@ def main():
     except OSError as e:
         print("Scan failed", safe(e), "child status", rc, file=sys.stderr)
         return 125
-    return report(old, new, rc)
+    return report(old, new, rc, opts)
 
 
-def report(old, new, rc):
+def report(old, new, rc, opts):
+    def fmt(n, sign=False):
+        prefix = "+" if sign and (n > 0 or not opts.human) else ""
+        if not opts.human:
+            return f"{prefix}{n} B"
+        for unit in ("B", "KiB", "MiB", "GiB"):
+            if abs(n) < 1024 or unit == "GiB":
+                return f"{prefix}{n:.3g} {unit}"
+            n /= 1024
+
+    all_changes = 0
     counts = [0] * 4
     total = 0
     print("\n--- after ---")
@@ -133,11 +173,17 @@ def report(old, new, rc):
         b = new.get(f, (0, 0, None))
         kind = change(a[0], b[0], a == b)
         if kind:
+            all_changes += 1
+            if opts.include and not fnmatch.fnmatchcase(str(f), opts.include):
+                continue
             counts[kind] += 1
             total += b[1] - a[1]
-            print(" +-~"[kind], safe(f), a[1], "->", b[1], "B")
+            if not opts.summary:
+                print(" +-~"[kind], safe(f), fmt(a[1]), "->", fmt(b[1]))
+    if opts.include:
+        print("Matched", sum(counts), "of", all_changes)
     print(counts[1], "added", counts[3], "modified", counts[2], "deleted")
-    print(f"Net change {total:+d} B\nExit code {rc}")
+    print(f"Net change {fmt(total, True)}\nExit code {rc}")
     return rc
 
 
