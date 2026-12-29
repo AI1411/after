@@ -71,3 +71,45 @@ P0 は初版、P1 は追加機能です。
 | P0 | [R03](docs/requirements.md#r03) | [#3 子コマンドの起動と終了状態を管理する](https://github.com/AI1411/after/issues/3) | R01 |
 | P0 | [R04](docs/requirements.md#r04) | [#4 失敗時も差分を表示する実行フローを完成させる](https://github.com/AI1411/after/issues/4) | R02、R03 |
 | P1 | [R05](docs/requirements.md#r05) | [#5 保存したスナップショットと現在の状態を比較する](https://github.com/AI1411/after/issues/5) | R02 |
+
+## 操作例
+
+### ヘルプに実行・保存・比較の3つの使い方を載せる
+
+```sh
+after --help
+```
+
+直接実行、snapshot、diff の例と保存先を対象外に置く理由を表示し、正常終了する。
+
+### 変更件数と容量差だけを表示するモードを追加する
+
+```sh
+after --summary -- npm install
+```
+
+追加・変更・削除件数、正味容量差、終了コードを残し、ファイルごとの行を省略する。
+
+### 表示対象をパスのパターンで絞る
+
+```sh
+after --include 'src/**' -- npm run build
+```
+
+一致した相対パスの変更だけを表示し、対象内の件数と全体件数を区別する。
+
+### 容量差を読みやすい単位と増減の符号で表示する
+
+```sh
+after --human -- npm run build
+```
+
+各ファイルの前後サイズと合計差を B、KiB、MiB、GiB から選んで表示する。
+
+### スナップショットを使えない理由と復旧方法を案内する
+
+```sh
+after diff ../before.json
+```
+
+ファイルなし・形式非対応・ルート不一致を区別し、それぞれに確認手順を示す。
